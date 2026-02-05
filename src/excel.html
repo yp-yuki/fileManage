@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Excel在线编辑器</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Microsoft YaHei', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        
+        .header {
+            background: white;
+            padding: 20px;
+            border-radius: 12px;
+            margin-bottom: 20px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.1);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 15px;
+        }
+        
+        .title {
+            font-size: 24px;
+            font-weight: bold;
+            color: #333;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .controls {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        
+        .btn {
+            padding: 10px 20px;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            transition: all 0.3s;
+        }
+        
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+        }
+        
+        .file-btn {
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .file-btn input {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            opacity: 0;
+            cursor: pointer;
+        }
+        
+        .sheet-container {
+            background: white;
+            border-radius: 12px;
+            padding: 10px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.1);
+            height: 600px;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .loading {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(255,255,255,0.95);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            backdrop-filter: blur(5px);
+        }
+        
+        .spinner {
+            width: 50px;
+            height: 50px;
+            border: 5px solid #f3f3f3;
+            border-top: 5px solid #667eea;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 20px;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        .status-bar {
+            margin-top: 15px;
+            text-align: center;
+            color: white;
+            font-size: 14px;
+        }
+    </style>
+    
+    <!-- 使用本地化CDN链接，避免网络问题 -->
+    <script src="https://cdn.staticfile.org/jquery/3.6.0/jquery.min.js"></script>
+    <script src="https://cdn.staticfile.org/luckysheet/2.1.15/luckysheet.umd.js"></script>
+    <script src="https://cdn.staticfile.org/luckyexcel/1.1.1/luckyexcel.umd.js"></script>
+    
+    <!-- 使用国内镜像站获取CSS -->
+    <link rel="stylesheet" href="https://cdn.staticfile.org/luckysheet/2.1.15/plugins/css/pluginsCss.css">
+    <link rel="stylesheet" href="https://cdn.staticfile.org/luckysheet/2.1.15/plugins/plugins.css">
+    <link rel="stylesheet" href="https://cdn.staticfile.org/luckysheet/2.1.15/css/luckysheet.css">
+    <link rel="stylesheet" href="https://cdn.staticfile.org/luckysheet/2.1.15/assets/iconfont/iconfont.css">
+</head>
+<body>
+    <div id="loading" class="loading">
+        <div class="spinner"></div>
+        <div>正在加载Excel编辑器...</div>
+    </div>
+    
+    <div class="container">
+        <div class="header">
+            <div class="title">📊 Excel在线编辑器</div>
+            <div class="controls">
+                <button onclick="newFile()" class="btn">📄 新建</button>
+                <label class="btn file-btn">
+                    📂 导入Excel
+                    <input type="file" id="fileInput" accept=".xlsx,.xls" onchange="importFile(event)">
+                </label>
+                <button onclick="exportFile()" class="btn">💾 导出Excel</button>
+            </div>
+        </div>
+        
+        <div class="sheet-container">
+            <div id="luckysheet" style="width: 100%; height: 100%;"></div>
+        </div>
+        
+        <div class="status-bar">
+            支持：Excel导入 • 在线编辑 • Excel导出
+        </div>
+    </div>
+
+    <script>
+        let currentFileName = '未命名文件';
+        
+        // 检查资源是否加载完成
+        function checkResources() {
+            if (!window.jQuery || !window.luckysheet || !window.LuckyExcel) {
+                console.log('等待资源加载...');
+                setTimeout(checkResources, 100);
+                return;
+            }
+            
+            // 所有资源加载完成
+            console.log('所有资源加载完成');
+            initEditor();
+        }
+        
+        // 初始化编辑器
+        function initEditor() {
+            try {
+                // 创建表格
+                luckysheet.create({
+                    container: 'luckysheet',
+                    title: currentFileName,
+                    lang: 'zh',
+                    showinfobar: true,
+                    showtoolbar: true,
+                    showstatisticBar: true,
+                    showsheetbar: true,
+                    allowEdit: true,
+                    data: [{
+                        name: 'Sheet1',
+                        celldata: [],
+                        rows: 100,
+                        columns: 26
+                    }]
+                });
+                
+                // 隐藏加载界面
+                document.getElementById('loading').style.display = 'none';
+                console.log('Excel编辑器初始化成功');
+            } catch (error) {
+                console.error('初始化失败:', error);
+                document.getElementById('loading').innerHTML = 
+                    '<div style="color: #f5222d; text-align: center; padding: 40px;">' +
+                    '<h3>😞 初始化失败</h3>' +
+                    '<p style="margin: 15px 0;">请检查网络连接，然后刷新页面重试</p>' +
+                    '<button onclick="location.reload()" class="btn" style="background: #667eea;">🔄 刷新页面</button>' +
+                    '</div>';
+            }
+        }
+        
+        // 新建文件
+        function newFile() {
+            const name = prompt('请输入新文件名:', '新建文件');
+            if (name) {
+                currentFileName = name;
+                try {
+                    luckysheet.destroy();
+                    luckysheet.create({
+                        container: 'luckysheet',
+                        title: name,
+                        data: [{
+                            name: 'Sheet1',
+                            celldata: [],
+                            rows: 100,
+                            columns: 26
+                        }]
+                    });
+                } catch (error) {
+                    alert('创建新文件失败: ' + error.message);
+                }
+            }
+        }
+        
+        // 导入文件
+        function importFile(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            
+            // 显示加载
+            document.getElementById('loading').style.display = 'flex';
+            document.querySelector('#loading > div:last-child').textContent = '正在导入文件...';
+            
+            LuckyExcel.transformExcelToLucky(file, function(exportJson) {
+                if (exportJson.sheets) {
+                    currentFileName = file.name.replace(/\.[^/.]+$/, "");
+                    
+                    // 销毁旧表格
+                    try {
+                        luckysheet.destroy();
+                    } catch (e) {}
+                    
+                    // 创建新表格
+                    luckysheet.create({
+                        container: 'luckysheet',
+                        data: exportJson.sheets,
+                        title: currentFileName
+                    });
+                    
+                    // 隐藏加载
+                    document.getElementById('loading').style.display = 'none';
+                    alert('✅ 文件导入成功！');
+                }
+            }, function(error) {
+                document.getElementById('loading').style.display = 'none';
+                alert('❌ 导入失败: 请确保文件格式正确（.xlsx 或 .xls）');
+            });
+        }
+        
+        // 导出文件
+        function exportFile() {
+            try {
+                // 显示加载
+                document.getElementById('loading').style.display = 'flex';
+                document.querySelector('#loading > div:last-child').textContent = '正在导出文件...';
+                
+                const sheets = luckysheet.getAllSheets();
+                
+                LuckyExcel.transformLuckyToExcel(sheets, function(exportFile) {
+                    if (exportFile) {
+                        const url = URL.createObjectURL(exportFile);
+                        const link = document.createElement('a');
+                        link.href = url;
+                        link.download = (currentFileName || 'sheet') + '.xlsx';
+                        document.body.appendChild(link);
+                        link.click();
+                        document.body.removeChild(link);
+                        URL.revokeObjectURL(url);
+                        
+                        // 隐藏加载
+                        document.getElementById('loading').style.display = 'none';
+                    }
+                }, function(error) {
+                    document.getElementById('loading').style.display = 'none';
+                    alert('❌ 导出失败: ' + (error.message || '未知错误'));
+                });
+            } catch (error) {
+                document.getElementById('loading').style.display = 'none';
+                alert('❌ 导出过程出错: ' + error.message);
+            }
+        }
+        
+        // 页面加载完成后开始检查资源
+        window.onload = function() {
+            setTimeout(checkResources, 1000);
+        };
+        
+        // 资源加载超时处理
+        setTimeout(function() {
+            if (document.getElementById('loading').style.display !== 'none') {
+                document.getElementById('loading').innerHTML = 
+                    '<div style="color: #f5222d; text-align: center; padding: 40px;">' +
+                    '<h3>⏰ 加载超时</h3>' +
+                    '<p style="margin: 15px 0;">资源加载时间过长，请检查网络连接</p>' +
+                    '<button onclick="location.reload()" class="btn" style="background: #667eea;">🔄 重试</button>' +
+                    '</div>';
+            }
+        }, 10000); // 10秒超时
+    </script>
+</body>
+</html>
